@@ -1,0 +1,77 @@
+{
+  "obs_websocket": {
+    "host": "127.0.0.1",
+    "port": 4455,
+    "password": "CHANGE_ME_OBS_WEBSOCKET_PASSWORD"
+  },
+  "multistream": {
+    "enabled": false,
+    "mode": "builtin",
+    "multi_rtmp_vendor": "sorayuki.multi_rtmp",
+    "targets": [
+      {
+        "name": "twitch",
+        "enabled": false,
+        "server": "rtmp://live.twitch.tv/app",
+        "stream_key": ""
+      },
+      {
+        "name": "kick",
+        "enabled": false,
+        "server": "",
+        "stream_key": ""
+      },
+      {
+        "name": "youtube",
+        "enabled": false,
+        "server": "rtmp://a.rtmp.youtube.com/live2",
+        "stream_key": ""
+      }
+    ]
+  },
+  "defaults": {
+    "language": "en",
+    "category": "Just Chatting",
+    "tags": ["live", "gaming", "stream"],
+    "thumbnail_dir": "output/thumbnails",
+    "dedup_window_seconds": 180
+  },
+  "manual_stream_fallback": {
+    "enabled": true,
+    "use_gemini": false,
+    "gemini_model": "gemini-2.5-flash",
+    "title_template": "LIVE: {topic} ({date})",
+    "description_template": "Welcome to the live stream! Today: {topic}\n\nDate: {date}\nScene: {scene}\n\nDrop a comment and say hi!",
+    "capture_obs_screenshot": true
+  },
+  "youtube": {
+    "enabled": false,
+    "client_id": "",
+    "client_secret": "",
+    "redirect_uri": "http://localhost:8765/callback",
+    "privacy_status": "unlisted",
+    "category_id": "20",
+    "stream_id": "",
+    "enable_auto_start": true,
+    "enable_auto_stop": true,
+    "enable_dvr": true,
+    "made_for_kids": false,
+    "latency_preference": "ultraLow"
+  },
+  "twitch": {
+    "enabled": false,
+    "client_id": "",
+    "client_secret": "",
+    "redirect_uri": "http://localhost:8765/callback",
+    "broadcaster_id": ""
+  },
+  "kick": {
+    "enabled": false,
+    "client_id": "",
+    "client_secret": "",
+    "redirect_uri": "http://localhost:8765/callback"
+  },
+  "ai": {
+    "gemini_api_key": ""
+  }
+}
