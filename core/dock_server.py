@@ -31,6 +31,7 @@ from core.config import (
     save_broadcast_state,
     save_json_atomic,
 )
+from core.mcp_protocol import MCPHandler
 from core.obs_control import get_stream_status, save_scene_screenshot, start_stream, stop_stream
 from core.orchestrator import create_and_update_broadcasts, get_enabled_platforms
 
@@ -158,6 +159,43 @@ class DockServer:
         self._server: ThreadingHTTPServer | None = None
         self._thread: threading.Thread | None = None
         self.url: str = "http://127.0.0.1:8787"
+
+    def _get_mcp_handler(self) -> MCPHandler:
+        def status_fn() -> dict[str, Any]:
+            cfg = load_config(self.config_path)
+            streaming, scene = self._obs_streaming_and_scene(cfg)
+            snap = self.store.snapshot()
+            return {
+                "dock_connected": True,
+                "obs": {"streaming": streaming, "scene": scene},
+                "platforms": get_enabled_platforms(cfg),
+                "project": cfg.get("antigravity", {}),
+                "draft": snap.get("draft"),
+                "last_result": snap.get("last_result"),
+            }
+
+        def stage_fn(draft: dict[str, Any]) -> dict[str, Any]:
+            cfg = load_config(self.config_path)
+            return self._publish_draft(cfg, draft, go_live=False)
+
+        def go_live_fn(draft: dict[str, Any]) -> dict[str, Any]:
+            cfg = load_config(self.config_path)
+            return self._publish_draft(cfg, draft, go_live=True)
+
+        def stop_fn() -> dict[str, Any]:
+            cfg = load_config(self.config_path)
+            res = self._trigger_stop_obs(cfg)
+            self.store.add_message("assistant", "Stopped OBS stream via MCP.")
+            return {"ok": True, "obs": res}
+
+        return MCPHandler(
+            config_path=self.config_path,
+            allow_dock_proxy=False,
+            status_fn=status_fn,
+            stage_fn=stage_fn,
+            go_live_fn=go_live_fn,
+            stop_fn=stop_fn,
+        )
 
     def _obs_streaming_and_scene(self, cfg: dict[str, Any]) -> tuple[bool, str]:
         if self._is_streaming_fn and self._get_scene_fn:
@@ -399,6 +437,29 @@ class DockServer:
                     body = self._read_json()
                 except Exception:
                     self._send_json(400, {"ok": False, "error": "Invalid JSON body."})
+                    return
+
+                if path == "/mcp":
+                    handler = dock._get_mcp_handler()
+                    if isinstance(body, list):
+                        responses = [r for m in body if (r := handler.handle_message(m)) is not None]
+                        if not responses:
+                            self.send_response(202)
+                            self.end_headers()
+                            return
+                        raw = json.dumps(responses, ensure_ascii=False).encode("utf-8")
+                        self.send_response(200)
+                        self.send_header("Content-Type", "application/json; charset=utf-8")
+                        self.send_header("Content-Length", str(len(raw)))
+                        self.end_headers()
+                        self.wfile.write(raw)
+                        return
+                    resp = handler.handle_message(body)
+                    if resp is None:
+                        self.send_response(202)
+                        self.end_headers()
+                        return
+                    self._send_json(200, resp)
                     return
 
                 if path == "/api/chat":

@@ -1,0 +1,10 @@
+{
+  "mcpServers": {
+    "obs-auto-broadcast": {
+      "command": "python",
+      "args": [
+        "C:\\path\\to\\obs-auto-broadcast\\mcp_server.py"
+      ]
+    }
+  }
+}

@@ -77,6 +77,51 @@ If you want the plugin to automatically create broadcasts and update titles/desc
 
 ---
 
+## Connect Any AI via MCP (Recommended!)
+
+This plugin is a **standard zero-dependency Model Context Protocol (MCP) server** — works with **Antigravity, Claude Desktop, Cursor, VS Code, Windsurf**, or any MCP-compatible AI.
+
+### Option 1: Local stdio (`mcp_server.py` — Universal)
+Copy from [mcp_config.example.json](mcp_config.example.json) into your AI client's MCP config (for **Antigravity**: `%USERPROFILE%\.gemini\config\mcp_config.json`):
+
+```json
+{
+  "mcpServers": {
+    "obs-auto-broadcast": {
+      "command": "python",
+      "args": ["C:\\path\\to\\obs-auto-broadcast\\mcp_server.py"]
+    }
+  }
+}
+```
+Or in **Antigravity CLI**:
+```powershell
+agy mcp add obs-auto-broadcast python C:\path\to\obs-auto-broadcast\mcp_server.py
+```
+
+### Option 2: Streamable HTTP (`/mcp` — Live OBS Plugin Endpoint)
+Whenever `obs_auto_broadcast.py` is loaded in OBS, it automatically serves MCP over HTTP at:
+```
+http://127.0.0.1:8787/mcp
+```
+*(When running via `mcp_server.py` stdio, it also automatically proxies to `http://127.0.0.1:8787` when OBS is open so the OBS dock UI stays in sync and uses OBS's exact default settings!)*
+
+### Available MCP Tools
+| Tool | What It Does |
+| --- | --- |
+| `get_stream_status` | Live OBS status, active scene, enabled platforms, and linked project info |
+| `get_stream_project_context` | Reads your saved stream memory/style so any AI remembers your channel |
+| `set_stream_project_context` | Saves/updates project name, folder path, and stream memory (`stream-context.md`) |
+| `capture_obs_scene` | Captures a 1280×720 screenshot of your current OBS scene |
+| `render_thumbnail` | Renders a bold 1280×720 JPEG thumbnail (`< 2 MB` for YouTube) |
+| `stage_stream` | Saves title, description, category, tags & thumbnail into the OBS dock draft |
+| `go_live` | Updates YouTube/Twitch/Kick broadcasts & starts OBS using your **exact default settings** |
+| `stop_stream` | Stops the active OBS stream cleanly |
+
+It also exposes **resources** (`obs://stream/context`, `obs://stream/status`) and a reusable **prompt** (`create_stream`).
+
+---
+
 ## How to Use the Dock
 
 ### Chat Tab (Daily Workflow)
