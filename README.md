@@ -1,186 +1,124 @@
-# OBS Auto-Broadcast (Windows + Antigravity + Multi-Platform)
+# OBS Auto-Broadcast + Antigravity Chat Dock
 
-Automatically generate a **thumbnail, title, and description**, create/update your livestream broadcasts on **YouTube, Twitch, and Kick**, and start streaming in **OBS Studio** — either by **telling Antigravity "start streaming <topic>"** or by **clicking Start Streaming manually in OBS**.
+A clean OBS Studio plugin with a **dockable chat window right inside OBS** — just like Twitch/YouTube chat docks.
+
+Type a message like:
+- *"create a stream"*
+- *"make live stream for PUBG PC"*
+
+…and the dock calls your **linked Antigravity project** (via local `agy` CLI) to generate a fresh **thumbnail, title, description, category, and tags**, shows you the preview right inside OBS, creates/updates your broadcast metadata (**YouTube, Twitch, Kick**), and starts streaming using your **exact OBS default settings** (never alters your encoder, bitrate, resolution, audio, or stream service).
 
 ---
 
-## Architecture Overview
+## How It Works
 
 ```
-You say: "Start streaming Elden Ring boss rush"
-        │
-        ▼
-  Antigravity (with obs-go-live skill)
-   • Writes catchy title, description, category & tags
-   • Generates a fresh 16:9 thumbnail
-   • Calls go_live.py --start-obs --json
-        │
-        ├──► YouTube Data API v3  (insert broadcast → bind stream key → upload thumbnail)
-        ├──► Twitch Helix API     (resolve category → PATCH title, game, tags, language)
-        ├──► Kick Public API v1/2 (resolve category → PATCH title, category, tags)
-        ├──► Saves state/active_broadcast.json (deduplication lock)
-        └──► OBS WebSocket v5     (triggers StartStream)
-                 │
-                 ▼
-       OBS Studio (obs_auto_broadcast.py)
-        • Encodes ONE single stream!
-        • Sees fresh Antigravity broadcast → skips duplicate metadata call
-        • Automatically fans out that SAME active encoder to your extra
-          RTMP/RTMPS targets (Twitch, Kick, etc.) when multistream.mode="builtin"
-        • On manual Start Streaming: publishes staged metadata or fallback
+OBS Chat Dock (Docks → Custom Browser Docks → http://127.0.0.1:8787)
+  • You type: "make live stream for PUBG PC"
+  • Calls your local Antigravity CLI (`agy -p ... --output-format json`)
+    inside your LINKED Antigravity project folder
+  • Antigravity remembers your stream style via .agents/rules/stream-context.md
+  • Returns title, description, category, tags & 16:9 thumbnail preview
+  • Click "Go Live (OBS Default)":
+      ├──► Updates YouTube (new broadcast + thumbnail), Twitch & Kick metadata
+      └──► Triggers standard OBS Start Streaming (uses YOUR default OBS settings!)
 ```
 
-### One OBS Stream → Multiple Platforms (`multistream` Modes)
-
-OBS Studio's built-in "Manage Broadcast" button is YouTube-only and not exposed to scripts, so this plugin creates the single OBS stream and fans it out using whichever mode you prefer in `config.json`:
-
-| Mode | How It Works | Encoding Load | Upload Bandwidth |
-| --- | --- | --- | --- |
-| **`"builtin"`** *(default)* | Keep your primary platform (e.g., **YouTube**) in OBS **Settings → Stream**, and list extra targets (**Twitch**, **Kick**) in `multistream.targets`. `obs_auto_broadcast.py` attaches `rtmp_output` targets to OBS's **already-running encoder** automatically when you go live (no extra plugin needed!). | **1× encode** | N× upload |
-| **`"multi_rtmp_ws"`** | If you use the WebSocket-enabled build of `obs-multi-rtmp`, `go_live.py` triggers `sorayuki.multi_rtmp` `start_all` / `stop_all` alongside OBS. | **1× encode** | N× upload |
-| **`"relay"`** | Point OBS **Settings → Stream** at a single relay ingest (e.g., Restream / self-hosted NGINX-RTMP). OBS pushes **one** stream to the relay while `go_live.py` updates title, description, category, tags, and thumbnail on every platform. | **1× encode** | **1× upload** |
-
-**Recommended shared OBS encoder settings (works across YouTube, Twitch & Kick):**
-- **Codec:** H.264 (NVENC / AMD / x264) — *Kick requires H.264*
-- **Rate Control:** CBR — *Kick & Twitch require CBR*
-- **Bitrate:** `6000 kbps` (1080p60) or `4500–6000 kbps` (1080p30) — *Kick max is 8000 kbps*
-- **Keyframe Interval:** `2 s`
-- **Audio:** Stereo, `48 kHz`
-
-> **Platform API reality check:**
-> - **YouTube** supports creating a brand-new live broadcast, binding it to your reusable stream key (`enableAutoStart: true`), setting title, description, tags, and uploading a custom 16:9 thumbnail (`<= 2 MB`).
-> - **Twitch** and **Kick** do not have separate "create broadcast" or custom live-thumbnail upload APIs — both update your channel's live title, category, and tags right before OBS goes live.
+> **Optional multistream:** If you want OBS's single encoder to also push to extra RTMP/RTMPS targets, set `multistream.enabled: true` in `config.json`. It is **OFF by default**, so nothing in your OBS output/encoder setup is changed unless you ask for it.
 
 ---
 
 ## Windows Setup Guide
 
-### 1. Install Python 3.11 or 3.12 (for OBS + CLI)
-1. Download Python 3.11 or 3.12 (64-bit) from [python.org](https://www.python.org/downloads/windows/) and check **"Add Python to PATH"**.
-2. Open PowerShell in this `obs-auto-broadcast` folder and install dependencies:
-   ```powershell
-   pip install -r requirements.txt
-   ```
-3. Point OBS to that same Python installation:
-   - Open OBS Studio → **Tools → Scripts → Python Settings**
-   - Set **Python Install Path (64bit)** to your Python folder (e.g., `C:\Users\<You>\AppData\Local\Programs\Python\Python312`).
-
-### 2. Enable OBS WebSocket Server
-Built into OBS Studio 28+:
-1. In OBS → **Tools → WebSocket Server Settings**
-2. Check **Enable WebSocket server** (default port `4455`).
-3. Copy the **Server Password** (you'll paste it into `config.json`).
-
-### 3. Configure `config.json`
-Copy `config.example.json` to `config.json`:
+### 1. Clone & Install Python Dependencies
+Requires **Python 3.11 or 3.12 (64-bit)** with **"Add Python to PATH"** checked.
 ```powershell
+git clone https://github.com/onebotyt/obs-auto-broadcast.git
+cd obs-auto-broadcast
+pip install -r requirements.txt
 Copy-Item config.example.json config.json
 ```
-Fill in:
-- `obs_websocket.password`: your OBS WebSocket password.
-- Set `"enabled": true` for each platform you want (`youtube`, `twitch`, `kick`) and add each app's `client_id` & `client_secret`:
-  - **YouTube**: Google Cloud Console → enable **YouTube Data API v3** → OAuth Client ID (Desktop or Web) → Redirect URI: `http://localhost:8765/callback`. Keep `"privacy_status": "unlisted"` while testing, then switch to `"public"`.
-  - **Twitch**: [dev.twitch.tv/console](https://dev.twitch.tv/console) → Register App → OAuth Redirect URL: `http://localhost:8765/callback`.
-  - **Kick**: Kick Developer Portal → Create App → Redirect URI: `http://localhost:8765/callback` *(always use `localhost`, not `127.0.0.1`, to avoid Kick's redirect quirk)*.
-- **To stream to multiple platforms from one OBS stream (`multistream.mode: "builtin"`)**: keep your primary platform (e.g. YouTube) in OBS **Settings → Stream**, then enable your *other* platforms inside `multistream`:
-  ```json
-  "multistream": {
-    "enabled": true,
-    "mode": "builtin",
-    "targets": [
-      {
-        "name": "twitch",
-        "enabled": true,
-        "server": "rtmp://live.twitch.tv/app",
-        "stream_key": "YOUR_TWITCH_STREAM_KEY"
-      },
-      {
-        "name": "kick",
-        "enabled": true,
-        "server": "YOUR_KICK_RTMPS_URL_FROM_DASHBOARD",
-        "stream_key": "YOUR_KICK_STREAM_KEY"
-      }
-    ]
-  }
-  ```
-- *(Optional)* `ai.gemini_api_key` + `manual_stream_fallback.use_gemini: true` if you want AI-generated titles/descriptions even when clicking **Start Streaming** manually without Antigravity.
 
-### 4. Authorize Your Accounts (One-Time)
-```powershell
-python auth_setup.py youtube
-python auth_setup.py twitch
-python auth_setup.py kick
-# Or authorize all enabled platforms at once:
-python auth_setup.py all
-```
-Tokens are saved locally in `tokens/<platform>.json` and refreshed automatically. (Never commit `config.json` or `tokens/`.)
+### 2. Load the Plugin in OBS Studio
+1. Open OBS Studio → **Tools → Scripts → Python Settings**
+2. Set **Python Install Path (64bit)** to your Python 3.11/3.12 folder (e.g. `C:\Users\<You>\AppData\Local\Programs\Python\Python312`).
+3. Switch to the **Scripts** tab → click **`+`** → select `obs_auto_broadcast.py`.
+4. The built-in dock server starts automatically at `http://127.0.0.1:8787`.
 
-### 5. Load the OBS Plugin Script
-1. Open OBS Studio → **Tools → Scripts**
-2. Click **`+`** and choose `obs_auto_broadcast.py`
-3. Verify `config.json Path` points to your `config.json`
-4. Leave **Single-encoder multistream fan-out** checked if using `multistream.mode: "builtin"`
-5. Click **Check Config / Status** and **Test Dry-Run (No Live Broadcast)** — inspect **Script Log** to verify everything reports OK!
+### 3. Add the Chat Dock Inside OBS
+1. In OBS Studio top menu: **Docks → Custom Browser Docks…**
+2. Add a new row:
+   - **Dock Name:** `Auto-Broadcast`
+   - **URL:** `http://127.0.0.1:8787`
+3. Click **Apply** and drag/snap the dock anywhere in your OBS layout just like any other dock.
 
-### 6. Install the Antigravity Skill
-Copy `antigravity_skill\obs-go-live` into your Antigravity global skills directory:
-```powershell
-New-Item -ItemType Directory -Force "$env:USERPROFILE\.gemini\config\skills" | Out-Null
-Copy-Item -Recurse -Force "antigravity_skill\obs-go-live" "$env:USERPROFILE\.gemini\config\skills\obs-go-live"
-```
+### 4. Link Your Antigravity Project (One-Time)
+Inside the new **Auto-Broadcast** dock in OBS:
+1. Click the **Project & Setup** tab.
+2. Fill in:
+   - **Project Name:** e.g., `My Gaming Channel`
+   - **Project Folder Path:** your Antigravity project folder (e.g., `D:\Antigravity\MyStreamProject`)
+   - **Stream Memory:** describe what kind of streams you make (e.g., *"PUBG PC ranked squads, high-energy commentary, hype titles, bold action thumbnails"*)
+3. Click **Save & Link Project**.
+   - This automatically writes `.agents/rules/stream-context.md` (`trigger: always_on`) inside that project folder so Antigravity **always remembers** your stream style.
+   - Make sure the Antigravity CLI (`agy`) is installed and signed in once interactively in your terminal (`agy --version`). If `agy` is not found yet, the dock falls back smoothly to the local template/Gemini generator.
+
+### 5. Connect Streaming Platforms (Optional — YouTube / Twitch / Kick)
+If you want the plugin to automatically create broadcasts and update titles/descriptions/thumbnails on your channels:
+1. Open `config.json`, set `"enabled": true` for `youtube`, `twitch`, and/or `kick`, and add each app's `client_id` & `client_secret` (Redirect URI: `http://localhost:8765/callback` — use `localhost`, not `127.0.0.1`, for Kick).
+   - Keep `youtube.privacy_status` as `"unlisted"` for your first test, then switch to `"public"`.
+2. Run the one-time OAuth setup in PowerShell:
+   ```powershell
+   python auth_setup.py all
+   ```
+   *(Tokens are saved locally in `tokens/` and auto-refreshed — never commit `config.json` or `tokens/`.)*
+
+> Even if you haven't set up platform APIs yet, **Go Live (OBS Default)** will still start your OBS stream using your exact OBS default settings!
 
 ---
 
-## How to Use It (Daily Workflow)
+## How to Use the Dock
 
-### Option A: Tell Antigravity to Go Live (Recommended)
-Just talk to Antigravity:
-- **Go live immediately:** *"Start streaming Valorant ranked"*
-  → Antigravity generates a fresh title, description, tags, and 16:9 thumbnail, creates/updates YouTube + Twitch + Kick, starts OBS, and automatically fans out your single stream to every enabled target.
-- **Stage for later:** *"Prepare my stream for Elden Ring"*
-  → Saves the generated metadata & thumbnail so the next time you click **Start Streaming** in OBS, it publishes automatically.
-- **Check status / stop:** *"Is my stream live?"* or *"Stop my stream."*
+### Chat Tab (Daily Workflow)
+1. Type anything in the chat box, for example:
+   - `create a stream` *(uses your linked Antigravity project memory!)*
+   - `make live stream for PUBG PC`
+   - `make the title more hype and add squad tags` *(follow-up tweak in same conversation!)*
+2. Preview the generated **16:9 thumbnail**, **Title**, **Category**, **Tags**, and **Description**. Edit any field directly if you want.
+3. Click:
+   - **Go Live (OBS Default)** → creates/updates broadcasts on enabled platforms and starts OBS with your exact default OBS settings.
+   - **Stage** → saves it so clicking **Start Streaming** manually in OBS publishes it automatically.
+   - **Stop** *(shown while live)* → stops OBS cleanly.
 
-### Option B: Click "Start Streaming" Manually in OBS
-1. *(Optional)* Enter a quick topic in **Tools → Scripts → obs_auto_broadcast.py → Manual Topic Override**.
-2. Click **Start Streaming** in OBS.
-3. The script publishes any staged Antigravity metadata — or generates a fresh title, description, and 1280×720 thumbnail automatically (using Gemini if enabled, or template + OBS scene screenshot).
-4. Once streaming starts, the script attaches your `multistream.targets` to the **same single encoder** so all platforms go live simultaneously.
-5. When you click **Stop Streaming**, all secondary outputs stop and clean up automatically.
+### Optional: Auto-Start From Chat
+In **Project & Setup**, check **Auto-start OBS when I explicitly ask to "go live" or "start stream"**. Leave it unchecked if you always want to preview first.
 
-### Option C: Direct CLI Commands
-
+### Optional: CLI / Standalone Dock Mode
+You can also run the dock server outside OBS or trigger broadcasts directly:
 ```powershell
-# Safe dry-run (no API calls, no OBS start)
-python go_live.py --topic "Minecraft Hardcore Day 1" --auto-metadata --dry-run --json
+# Run the dock UI standalone
+python -m core.dock_server
 
-# Go live with custom title/description/thumbnail and start OBS
-python go_live.py --title "Elden Ring Boss Rush" --description "Taking down every boss tonight!" --category "Elden Ring" --tags "eldenring,live,gaming" --thumbnail "output/thumbnails/elden.jpg" --start-obs --json
+# Preview metadata without going live
+python go_live.py --topic "PUBG PC Ranked Squads" --auto-metadata --dry-run --json
 
-# Stage metadata for next manual OBS click
-python go_live.py --title "Chill Coding" --description "Building OBS tools!" --stage-only
-
-# Check OBS stream status + multistream targets + last broadcast state
+# Check OBS status
 python go_live.py --status --json
-
-# Stop OBS stream (and obs-multi-rtmp targets if using multi_rtmp_ws mode)
-python go_live.py --stop-obs --json
 ```
 
 ---
 
-## Running Tests
-
-```powershell
-python -m unittest discover -s tests -v
-```
+## Optional: One-Stream Multistreaming
+If you want OBS's **single** encoded stream to also go live on extra platforms (without changing OBS's main encoder):
+- **`"builtin"`:** Keep your primary platform in OBS **Settings → Stream**, set `multistream.enabled: true` and fill in `multistream.targets` (Twitch / Kick / YouTube RTMP URL + stream key) in `config.json`, and check **Optional: enable multistream.targets fan-out** in OBS **Tools → Scripts**.
+- **`"multi_rtmp_ws"`:** Triggers `obs-multi-rtmp` `start_all` / `stop_all` via WebSocket.
+- **`"relay"`:** Point OBS **Settings → Stream** at a single relay ingest (e.g., Restream / NGINX-RTMP) for 1× upload bandwidth.
 
 ---
 
 ## Troubleshooting
+- **Dock shows `DISCONNECTED`:** Confirm `obs_auto_broadcast.py` is loaded in **Tools → Scripts** and **Script Log** shows `Dock server running at http://127.0.0.1:8787`.
+- **`AGY CLI: Not in PATH`:** Install/sign in to Antigravity CLI (`agy`) or enter its full path (e.g. `C:\...\agy.exe`) in **Project & Setup → AGY CLI Path**.
 - **YouTube thumbnail 403 error:** Custom thumbnails require a phone-verified YouTube account.
-- **YouTube "No reusable liveStream found":** Open YouTube Studio → Go Live once to initialize your default stream key, or set `youtube.stream_id` in `config.json`.
 - **Kick OAuth redirect error:** Use `http://localhost:8765/callback` (never `127.0.0.1`).
-- **Kick stream won't connect / black screen:** Confirm OBS encoder settings are **H.264, CBR, ≤ 8000 kbps, 2 s keyframe interval, 48 kHz stereo**.
-- **OBS Script Log shows `ModuleNotFoundError`:** Ensure OBS Python Settings points to the same Python where you ran `pip install -r requirements.txt`.
-- **Duplicate YouTube broadcasts:** Only happens if `state/active_broadcast.json` was deleted or more than `dedup_window_seconds` (default 180s) elapsed between `go_live.py` and OBS starting.
+- **`ModuleNotFoundError` in OBS Script Log:** Ensure OBS **Python Settings** points to the same Python 3.11/3.12 where you ran `pip install -r requirements.txt`.

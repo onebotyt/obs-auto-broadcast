@@ -4,6 +4,22 @@
     "port": 4455,
     "password": "CHANGE_ME_OBS_WEBSOCKET_PASSWORD"
   },
+  "dock": {
+    "enabled": true,
+    "host": "127.0.0.1",
+    "port": 8787
+  },
+  "antigravity": {
+    "project_name": "",
+    "project_path": "",
+    "stream_memory": "",
+    "cli_command": "",
+    "model": "",
+    "auto_start_stream": false,
+    "continue_conversation": true,
+    "last_conversation_id": "",
+    "timeout_seconds": 120
+  },
   "multistream": {
     "enabled": false,
     "mode": "builtin",

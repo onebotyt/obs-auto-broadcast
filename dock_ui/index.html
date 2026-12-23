@@ -1,0 +1,894 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Auto-Broadcast Dock</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #1d2027;
+      --panel: #252933;
+      --panel-2: #2e3340;
+      --border: #3a4152;
+      --text: #eef1f7;
+      --muted: #9aa4b8;
+      --accent: #4c8dff;
+      --accent-hover: #649dff;
+      --live: #ef4444;
+      --ok: #22c55e;
+      --warn: #f59e0b;
+      --scrollbar-thumb: #4b556b;
+      --scrollbar-track: #1d2027;
+      accent-color: var(--accent);
+      scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+    }
+
+    * { box-sizing: border-box; }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      height: 100%;
+      background: var(--bg);
+      color: var(--text);
+      font: 13px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+
+    .app {
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+      overflow: hidden;
+    }
+
+    .visually-hidden {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      margin: -1px;
+      padding: 0;
+      overflow: hidden;
+      clip: rect(0, 0, 0, 0);
+      white-space: nowrap;
+      border: 0;
+    }
+
+    /* Header */
+    .header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 8px 10px;
+      background: var(--panel);
+      border-bottom: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-weight: 600;
+      font-size: 13px;
+      min-width: 0;
+    }
+
+    .brand-title {
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 2px 7px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 600;
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      color: var(--muted);
+      flex-shrink: 0;
+    }
+
+    .status-pill.live {
+      color: #fff;
+      background: rgba(239, 68, 68, 0.22);
+      border-color: rgba(239, 68, 68, 0.65);
+    }
+
+    .dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--muted);
+    }
+
+    .status-pill.live .dot {
+      background: var(--live);
+      box-shadow: 0 0 8px var(--live);
+    }
+
+    /* Tabs */
+    .tabs {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      background: var(--panel);
+      border-bottom: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+
+    .tab-btn {
+      appearance: none;
+      border: 0;
+      background: transparent;
+      color: var(--muted);
+      padding: 8px 10px;
+      font: inherit;
+      font-weight: 600;
+      cursor: pointer;
+      border-bottom: 2px solid transparent;
+    }
+
+    .tab-btn.active {
+      color: var(--text);
+      border-bottom-color: var(--accent);
+      background: rgba(76, 141, 255, 0.08);
+    }
+
+    .tab-btn:focus-visible,
+    button:focus-visible,
+    input:focus-visible,
+    textarea:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: -1px;
+    }
+
+    /* Views */
+    .view {
+      display: none;
+      flex: 1;
+      min-height: 0;
+      flex-direction: column;
+    }
+
+    .view.active { display: flex; }
+
+    .scroller {
+      flex: 1;
+      overflow-y: auto;
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      scrollbar-width: thin;
+      scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+    }
+
+    @supports not (scrollbar-color: auto) {
+      .scroller { scrollbar-width: auto; }
+      .scroller::-webkit-scrollbar { width: 8px; }
+      .scroller::-webkit-scrollbar-thumb { background: var(--scrollbar-thumb); border-radius: 4px; }
+      .scroller::-webkit-scrollbar-track { background: var(--scrollbar-track); }
+    }
+
+    .context-strip {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      padding: 6px 8px;
+      border-radius: 6px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      font-size: 11px;
+      color: var(--muted);
+    }
+
+    .context-strip strong { color: var(--text); }
+
+    .chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 5px;
+    }
+
+    .chip {
+      border: 1px solid var(--border);
+      background: var(--panel);
+      color: var(--text);
+      padding: 4px 8px;
+      border-radius: 999px;
+      font-size: 11px;
+      cursor: pointer;
+    }
+
+    .chip:hover { border-color: var(--accent); background: var(--panel-2); }
+
+    /* Messages */
+    .msg {
+      padding: 8px 10px;
+      border-radius: 8px;
+      max-width: 96%;
+      white-space: pre-wrap;
+      word-break: break-word;
+      border: 1px solid var(--border);
+    }
+
+    .msg.user {
+      align-self: flex-end;
+      background: rgba(76, 141, 255, 0.2);
+      border-color: rgba(76, 141, 255, 0.45);
+    }
+
+    .msg.assistant {
+      align-self: flex-start;
+      background: var(--panel);
+    }
+
+    .msg-meta {
+      margin-top: 4px;
+      font-size: 10px;
+      color: var(--muted);
+    }
+
+    .msg-warn {
+      margin-top: 4px;
+      font-size: 11px;
+      color: var(--warn);
+    }
+
+    .busy-bar {
+      display: none;
+      align-items: center;
+      gap: 8px;
+      padding: 7px 9px;
+      border-radius: 6px;
+      background: rgba(76, 141, 255, 0.14);
+      border: 1px solid rgba(76, 141, 255, 0.4);
+      font-size: 12px;
+      color: var(--text);
+    }
+
+    .busy-bar.visible { display: flex; }
+
+    .spinner {
+      width: 12px;
+      height: 12px;
+      border: 2px solid rgba(255, 255, 255, 0.25);
+      border-top-color: var(--accent);
+      border-radius: 50%;
+      animation: spin 0.8s linear infinite;
+      flex-shrink: 0;
+    }
+
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    /* Draft Preview Card */
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .card-title {
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--muted);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .thumb-wrap {
+      width: 100%;
+      aspect-ratio: 16 / 9;
+      background: #14171d;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      overflow: hidden;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--muted);
+      font-size: 11px;
+    }
+
+    .thumb-wrap img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+
+    .field {
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+
+    .field label {
+      font-size: 11px;
+      color: var(--muted);
+      font-weight: 600;
+    }
+
+    input[type="text"],
+    textarea {
+      width: 100%;
+      background: #181b22;
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 6px 8px;
+      font: inherit;
+      resize: vertical;
+    }
+
+    .btn-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .btn {
+      flex: 1 1 auto;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 7px 10px;
+      font: inherit;
+      font-weight: 600;
+      cursor: pointer;
+      background: var(--panel-2);
+      color: var(--text);
+    }
+
+    .btn:hover:not(:disabled) { filter: brightness(1.1); }
+    .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+
+    .btn.primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #fff;
+    }
+
+    .btn.danger {
+      background: rgba(239, 68, 68, 0.2);
+      border-color: rgba(239, 68, 68, 0.55);
+      color: #fecaca;
+    }
+
+    .btn.subtle {
+      font-size: 11px;
+      padding: 3px 7px;
+      flex: 0 0 auto;
+    }
+
+    /* Chat composer */
+    .composer {
+      display: flex;
+      gap: 6px;
+      padding: 8px 10px;
+      background: var(--panel);
+      border-top: 1px solid var(--border);
+      flex-shrink: 0;
+      align-items: flex-end;
+    }
+
+    .composer textarea {
+      min-height: 36px;
+      max-height: 110px;
+      resize: none;
+      line-height: 1.35;
+    }
+
+    .composer button[type="submit"] {
+      height: 36px;
+      padding: 0 12px;
+      flex: 0 0 auto;
+    }
+
+    /* Settings */
+    .check-row {
+      display: flex;
+      align-items: flex-start;
+      gap: 8px;
+      font-size: 12px;
+      color: var(--text);
+    }
+
+    .check-row input { margin-top: 2px; }
+
+    .info-box {
+      padding: 8px 9px;
+      border-radius: 6px;
+      font-size: 11px;
+      background: rgba(34, 197, 94, 0.1);
+      border: 1px solid rgba(34, 197, 94, 0.35);
+      color: #bbf7d0;
+    }
+
+    .badge-list {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 5px;
+    }
+
+    .badge {
+      font-size: 10px;
+      font-weight: 600;
+      padding: 2px 6px;
+      border-radius: 4px;
+      border: 1px solid var(--border);
+      background: #181b22;
+      color: var(--muted);
+    }
+
+    .badge.on {
+      color: #bbf7d0;
+      border-color: rgba(34, 197, 94, 0.5);
+      background: rgba(34, 197, 94, 0.12);
+    }
+
+    .toast {
+      font-size: 11px;
+      color: var(--ok);
+      min-height: 16px;
+    }
+
+    .toast.err { color: #fca5a5; }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header class="header">
+      <div class="brand">
+        <span class="brand-title">Auto-Broadcast Dock</span>
+      </div>
+      <div id="obs-pill" class="status-pill" aria-live="polite">
+        <span class="dot"></span>
+        <span id="obs-pill-text">OFFLINE</span>
+      </div>
+    </header>
+
+    <nav class="tabs" role="tablist" aria-label="Dock sections">
+      <button type="button" class="tab-btn active" role="tab" aria-selected="true" data-tab="chat">Chat</button>
+      <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="project">Project &amp; Setup</button>
+    </nav>
+
+    <!-- CHAT TAB -->
+    <section id="view-chat" class="view active" role="tabpanel">
+      <div id="chat-scroller" class="scroller">
+        <div class="context-strip">
+          <span>Project: <strong id="linked-project-label">Not linked</strong></span>
+          <button type="button" id="clear-chat-btn" class="btn subtle">Clear</button>
+        </div>
+
+        <div class="chips" aria-label="Quick prompts">
+          <button type="button" class="chip" data-prompt="Create a stream using my project style">Create a stream</button>
+          <button type="button" class="chip" data-prompt="Make live stream for PUBG PC">PUBG PC live</button>
+          <button type="button" class="chip" data-prompt="Create a Just Chatting Q&A stream">Just Chatting</button>
+        </div>
+
+        <div id="messages"></div>
+
+        <div id="busy-bar" class="busy-bar" aria-live="polite">
+          <span class="spinner"></span>
+          <span id="busy-text">Calling Antigravity...</span>
+        </div>
+
+        <div id="draft-card" class="card" hidden>
+          <div class="card-title">
+            <span>Stream Draft</span>
+            <span id="draft-platforms" class="badge-list"></span>
+          </div>
+          <div class="thumb-wrap">
+            <img id="draft-thumb" alt="Generated stream thumbnail" hidden>
+            <span id="draft-thumb-empty">No thumbnail yet</span>
+          </div>
+          <div class="field">
+            <label for="draft-title">Title</label>
+            <input id="draft-title" type="text" maxlength="140">
+          </div>
+          <div class="field">
+            <label for="draft-category">Category / Game</label>
+            <input id="draft-category" type="text" maxlength="80">
+          </div>
+          <div class="field">
+            <label for="draft-tags">Tags (comma-separated)</label>
+            <input id="draft-tags" type="text">
+          </div>
+          <div class="field">
+            <label for="draft-desc">Description</label>
+            <textarea id="draft-desc" rows="3"></textarea>
+          </div>
+          <div class="btn-row">
+            <button type="button" id="go-live-btn" class="btn primary">Go Live (OBS Default)</button>
+            <button type="button" id="stage-btn" class="btn">Stage</button>
+            <button type="button" id="stop-btn" class="btn danger" hidden>Stop</button>
+          </div>
+        </div>
+      </div>
+
+      <form id="chat-form" class="composer">
+        <label for="chat-input" class="visually-hidden">Message to Antigravity</label>
+        <textarea id="chat-input" rows="1" placeholder="Write: make live stream for PUBG PC..."></textarea>
+        <button id="send-btn" type="submit" class="btn primary">Send</button>
+      </form>
+    </section>
+
+    <!-- PROJECT & SETUP TAB -->
+    <section id="view-project" class="view" role="tabpanel">
+      <div class="scroller">
+        <div class="info-box">
+          Uses your <strong>exact OBS default stream settings</strong>. This dock never changes your encoder, bitrate, resolution, audio, or stream service.
+        </div>
+
+        <div class="card">
+          <div class="card-title">Status</div>
+          <div class="badge-list">
+            <span id="agy-badge" class="badge">AGY CLI</span>
+            <span id="scene-badge" class="badge">Scene: -</span>
+          </div>
+          <div class="card-title" style="margin-top:4px;">Enabled Platforms</div>
+          <div id="platform-badges" class="badge-list"></div>
+        </div>
+
+        <form id="project-form" class="card">
+          <div class="card-title">Link Antigravity Project</div>
+          <div class="field">
+            <label for="proj-name">Project Name</label>
+            <input id="proj-name" type="text" placeholder="e.g. My Gaming Channel">
+          </div>
+          <div class="field">
+            <label for="proj-path">Project Folder Path (Windows)</label>
+            <input id="proj-path" type="text" placeholder="e.g. D:\Antigravity\MyStreamProject">
+          </div>
+          <div class="field">
+            <label for="proj-memory">Stream Memory (what kind of stream you do)</label>
+            <textarea id="proj-memory" rows="4" placeholder="Example: PUBG PC ranked squads, high-energy Hindi/English commentary, hype titles, bold action thumbnails."></textarea>
+          </div>
+          <div class="field">
+            <label for="proj-cli">AGY CLI Path (optional — blank uses PATH)</label>
+            <input id="proj-cli" type="text" placeholder="agy">
+          </div>
+          <div class="field">
+            <label for="proj-model">Model Override (optional)</label>
+            <input id="proj-model" type="text" placeholder="Leave blank for default">
+          </div>
+          <label class="check-row">
+            <input id="proj-auto-start" type="checkbox">
+            <span>Auto-start OBS when I explicitly ask to &ldquo;go live&rdquo; or &ldquo;start stream&rdquo;</span>
+          </label>
+          <label class="check-row">
+            <input id="proj-continue" type="checkbox" checked>
+            <span>Continue same Antigravity conversation for follow-up tweaks</span>
+          </label>
+          <button type="submit" class="btn primary">Save &amp; Link Project</button>
+          <div id="project-toast" class="toast" aria-live="polite"></div>
+        </form>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    const els = {
+      obsPill: document.getElementById('obs-pill'),
+      obsPillText: document.getElementById('obs-pill-text'),
+      linkedLabel: document.getElementById('linked-project-label'),
+      messages: document.getElementById('messages'),
+      scroller: document.getElementById('chat-scroller'),
+      busyBar: document.getElementById('busy-bar'),
+      busyText: document.getElementById('busy-text'),
+      draftCard: document.getElementById('draft-card'),
+      draftThumb: document.getElementById('draft-thumb'),
+      draftThumbEmpty: document.getElementById('draft-thumb-empty'),
+      draftTitle: document.getElementById('draft-title'),
+      draftCategory: document.getElementById('draft-category'),
+      draftTags: document.getElementById('draft-tags'),
+      draftDesc: document.getElementById('draft-desc'),
+      draftPlatforms: document.getElementById('draft-platforms'),
+      goLiveBtn: document.getElementById('go-live-btn'),
+      stageBtn: document.getElementById('stage-btn'),
+      stopBtn: document.getElementById('stop-btn'),
+      chatForm: document.getElementById('chat-form'),
+      chatInput: document.getElementById('chat-input'),
+      sendBtn: document.getElementById('send-btn'),
+      clearChatBtn: document.getElementById('clear-chat-btn'),
+      agyBadge: document.getElementById('agy-badge'),
+      sceneBadge: document.getElementById('scene-badge'),
+      platformBadges: document.getElementById('platform-badges'),
+      projectForm: document.getElementById('project-form'),
+      projName: document.getElementById('proj-name'),
+      projPath: document.getElementById('proj-path'),
+      projMemory: document.getElementById('proj-memory'),
+      projCli: document.getElementById('proj-cli'),
+      projModel: document.getElementById('proj-model'),
+      projAutoStart: document.getElementById('proj-auto-start'),
+      projContinue: document.getElementById('proj-continue'),
+      projectToast: document.getElementById('project-toast'),
+    };
+
+    let lastMsgCount = 0;
+    let lastThumbSig = '';
+    let lastDraftSig = '';
+    let projectLoaded = false;
+
+    // Tabs
+    document.querySelectorAll('.tab-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const target = btn.dataset.tab;
+        document.querySelectorAll('.tab-btn').forEach((b) => {
+          const active = b.dataset.tab === target;
+          b.classList.toggle('active', active);
+          b.setAttribute('aria-selected', String(active));
+        });
+        document.getElementById('view-chat').classList.toggle('active', target === 'chat');
+        document.getElementById('view-project').classList.toggle('active', target === 'project');
+      });
+    });
+
+    // Quick prompt chips
+    document.querySelectorAll('.chip').forEach((chip) => {
+      chip.addEventListener('click', () => {
+        els.chatInput.value = chip.dataset.prompt || '';
+        els.chatInput.focus();
+      });
+    });
+
+    // IME-safe Enter-to-submit
+    els.chatInput.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter' && !event.shiftKey) {
+        event.preventDefault();
+        if (event.isComposing || event.keyCode === 229) return;
+        els.chatForm.requestSubmit();
+      }
+    });
+
+    function renderMessages(messages) {
+      if (messages.length === lastMsgCount) return;
+      lastMsgCount = messages.length;
+      els.messages.textContent = '';
+
+      if (!messages.length) {
+        const empty = document.createElement('div');
+        empty.className = 'msg assistant';
+        empty.textContent = 'Tell me what you want to stream (for example: "make live stream for PUBG PC"). I will ask your linked Antigravity project to make the thumbnail, title & description.';
+        els.messages.appendChild(empty);
+        return;
+      }
+
+      for (const m of messages) {
+        const box = document.createElement('div');
+        box.className = `msg ${m.role === 'user' ? 'user' : 'assistant'}`;
+        box.textContent = m.text || '';
+
+        if (m.meta && m.meta.engine) {
+          const meta = document.createElement('div');
+          meta.className = 'msg-meta';
+          meta.textContent = `via ${m.meta.engine.replace(/_/g, ' ')}`;
+          box.appendChild(meta);
+        }
+        if (m.meta && Array.isArray(m.meta.warnings)) {
+          for (const w of m.meta.warnings) {
+            const warn = document.createElement('div');
+            warn.className = 'msg-warn';
+            warn.textContent = w;
+            box.appendChild(warn);
+          }
+        }
+        els.messages.appendChild(box);
+      }
+      els.scroller.scrollTop = els.scroller.scrollHeight;
+    }
+
+    function readDraftFromForm() {
+      return {
+        title: els.draftTitle.value.trim(),
+        category: els.draftCategory.value.trim(),
+        tags: els.draftTags.value.split(',').map((t) => t.trim()).filter(Boolean),
+        description: els.draftDesc.value.trim(),
+        thumbnail_path: els.draftCard.dataset.thumbPath || null,
+      };
+    }
+
+    function renderDraft(draft, platforms) {
+      if (!draft) {
+        els.draftCard.hidden = true;
+        return;
+      }
+      els.draftCard.hidden = false;
+
+      const sig = JSON.stringify([draft.title, draft.category, draft.tags, draft.description, draft.thumbnail_path]);
+      const activeEl = document.activeElement;
+      const editingDraft = [els.draftTitle, els.draftCategory, els.draftTags, els.draftDesc].includes(activeEl);
+      if (sig !== lastDraftSig && !editingDraft) {
+        lastDraftSig = sig;
+        els.draftTitle.value = draft.title || '';
+        els.draftCategory.value = draft.category || '';
+        els.draftTags.value = Array.isArray(draft.tags) ? draft.tags.join(', ') : (draft.tags || '');
+        els.draftDesc.value = draft.description || '';
+        els.draftCard.dataset.thumbPath = draft.thumbnail_path || '';
+      }
+
+      if (draft.thumbnail_path && draft.thumbnail_path !== lastThumbSig) {
+        lastThumbSig = draft.thumbnail_path;
+        els.draftThumb.src = `/api/thumbnail?t=${Date.now()}`;
+        els.draftThumb.hidden = false;
+        els.draftThumbEmpty.hidden = true;
+      } else if (!draft.thumbnail_path) {
+        lastThumbSig = '';
+        els.draftThumb.hidden = true;
+        els.draftThumbEmpty.hidden = false;
+      }
+
+      els.draftPlatforms.textContent = '';
+      for (const p of (platforms || [])) {
+        const b = document.createElement('span');
+        b.className = 'badge on';
+        b.textContent = p.toUpperCase();
+        els.draftPlatforms.appendChild(b);
+      }
+    }
+
+    function renderState(state) {
+      const streaming = Boolean(state.obs && state.obs.streaming);
+      els.obsPill.classList.toggle('live', streaming);
+      els.obsPillText.textContent = streaming ? 'LIVE' : 'OFFLINE';
+      els.stopBtn.hidden = !streaming;
+
+      els.busyBar.classList.toggle('visible', Boolean(state.busy));
+      els.busyText.textContent = state.busy_status || 'Calling Antigravity...';
+      els.sendBtn.disabled = Boolean(state.busy);
+
+      const proj = state.project || {};
+      els.linkedLabel.textContent = proj.project_name || (proj.project_path ? proj.project_path.split(/[\\/]/).pop() : 'Not linked');
+
+      els.agyBadge.textContent = state.agy_found ? 'AGY CLI: Found' : 'AGY CLI: Not in PATH';
+      els.agyBadge.classList.toggle('on', Boolean(state.agy_found));
+      els.sceneBadge.textContent = `Scene: ${(state.obs && state.obs.scene) || '-'}`;
+
+      els.platformBadges.textContent = '';
+      const all = ['youtube', 'twitch', 'kick'];
+      for (const p of all) {
+        const b = document.createElement('span');
+        const enabled = Array.isArray(state.platforms) && state.platforms.includes(p);
+        b.className = `badge ${enabled ? 'on' : ''}`;
+        b.textContent = `${p.toUpperCase()}: ${enabled ? 'ON' : 'OFF'}`;
+        els.platformBadges.appendChild(b);
+      }
+
+      if (!projectLoaded) {
+        projectLoaded = true;
+        els.projName.value = proj.project_name || '';
+        els.projPath.value = proj.project_path || '';
+        els.projMemory.value = proj.stream_memory || '';
+        els.projCli.value = proj.cli_command || '';
+        els.projModel.value = proj.model || '';
+        els.projAutoStart.checked = Boolean(proj.auto_start_stream);
+        els.projContinue.checked = proj.continue_conversation !== false;
+      }
+
+      renderMessages(state.messages || []);
+      renderDraft(state.draft, state.platforms || []);
+    }
+
+    async function refreshState() {
+      try {
+        const resp = await fetch('/api/state', { cache: 'no-store' });
+        if (!resp.ok) return;
+        const data = await resp.json();
+        renderState(data);
+      } catch {
+        els.obsPill.classList.remove('live');
+        els.obsPillText.textContent = 'DISCONNECTED';
+      }
+    }
+
+    els.chatForm.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const message = els.chatInput.value.trim();
+      if (!message) return;
+      els.chatInput.value = '';
+      els.sendBtn.disabled = true;
+      await fetch('/api/chat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ message }),
+      });
+      await refreshState();
+    });
+
+    els.goLiveBtn.addEventListener('click', async () => {
+      els.goLiveBtn.disabled = true;
+      try {
+        await fetch('/api/go-live', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ draft: readDraftFromForm() }),
+        });
+      } finally {
+        els.goLiveBtn.disabled = false;
+        await refreshState();
+      }
+    });
+
+    els.stageBtn.addEventListener('click', async () => {
+      els.stageBtn.disabled = true;
+      try {
+        await fetch('/api/stage', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ draft: readDraftFromForm() }),
+        });
+      } finally {
+        els.stageBtn.disabled = false;
+        await refreshState();
+      }
+    });
+
+    els.stopBtn.addEventListener('click', async () => {
+      els.stopBtn.disabled = true;
+      try {
+        await fetch('/api/stop', { method: 'POST' });
+      } finally {
+        els.stopBtn.disabled = false;
+        await refreshState();
+      }
+    });
+
+    els.clearChatBtn.addEventListener('click', async () => {
+      await fetch('/api/clear-chat', { method: 'POST' });
+      lastMsgCount = -1;
+      lastThumbSig = '';
+      lastDraftSig = '';
+      await refreshState();
+    });
+
+    els.projectForm.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      els.projectToast.textContent = 'Saving...';
+      els.projectToast.className = 'toast';
+      const resp = await fetch('/api/project', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          project_name: els.projName.value.trim(),
+          project_path: els.projPath.value.trim(),
+          stream_memory: els.projMemory.value.trim(),
+          cli_command: els.projCli.value.trim(),
+          model: els.projModel.value.trim(),
+          auto_start_stream: els.projAutoStart.checked,
+          continue_conversation: els.projContinue.checked,
+        }),
+      });
+      const data = await resp.json();
+      if (data.warning) {
+        els.projectToast.textContent = data.warning;
+        els.projectToast.className = 'toast err';
+      } else if (data.ok) {
+        els.projectToast.textContent = data.rule_path
+          ? 'Linked! Saved stream-context.md inside project.'
+          : 'Settings saved.';
+        els.projectToast.className = 'toast';
+      }
+      await refreshState();
+    });
+
+    refreshState();
+    setInterval(refreshState, 1500);
+  </script>
+</body>
+</html>
