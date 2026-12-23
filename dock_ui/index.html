@@ -465,15 +465,18 @@
 
     <nav class="tabs" role="tablist" aria-label="Dock sections">
       <button type="button" class="tab-btn active" role="tab" aria-selected="true" data-tab="chat">Chat</button>
-      <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="project">Project &amp; Setup</button>
+      <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="project">Project &amp; MCP</button>
     </nav>
 
     <!-- CHAT TAB -->
     <section id="view-chat" class="view active" role="tabpanel">
       <div id="chat-scroller" class="scroller">
         <div class="context-strip">
-          <span>Project: <strong id="linked-project-label">Not linked</strong></span>
-          <button type="button" id="clear-chat-btn" class="btn subtle">Clear</button>
+          <span>Memory: <strong id="linked-project-label">Not set</strong></span>
+          <span style="display:flex;gap:4px;">
+            <button type="button" id="jump-mcp-btn" class="btn subtle">Copy MCP</button>
+            <button type="button" id="clear-chat-btn" class="btn subtle">Clear</button>
+          </span>
         </div>
 
         <div class="chips" aria-label="Quick prompts">
@@ -537,6 +540,27 @@
         </div>
 
         <div class="card">
+          <div class="card-title">
+            <span>Connect Any AI (MCP)</span>
+            <span id="mcp-copy-toast" class="toast" style="min-height:0;"></span>
+          </div>
+          <div class="field">
+            <label for="mcp-json-box">Paste into Antigravity / Claude / Cursor / any AI</label>
+            <textarea id="mcp-json-box" rows="5" readonly spellcheck="false" style="font-family:Consolas,monospace;font-size:11px;"></textarea>
+          </div>
+          <div class="btn-row">
+            <button type="button" id="copy-mcp-json-btn" class="btn primary">Copy MCP JSON</button>
+            <button type="button" id="copy-mcp-http-btn" class="btn">Copy HTTP URL</button>
+            <button type="button" id="copy-agy-cmd-btn" class="btn">Copy agy cmd</button>
+          </div>
+          <div class="field" style="margin-top:4px;">
+            <label for="mcp-prompt-box">Starter prompt (tells AI to save your stream memory)</label>
+            <textarea id="mcp-prompt-box" rows="3" readonly style="font-size:11px;"></textarea>
+          </div>
+          <button type="button" id="copy-prompt-btn" class="btn">Copy AI Setup Prompt</button>
+        </div>
+
+        <div class="card">
           <div class="card-title">Status</div>
           <div class="badge-list">
             <span id="agy-badge" class="badge">AGY CLI</span>
@@ -544,11 +568,6 @@
           </div>
           <div class="card-title" style="margin-top:4px;">Enabled Platforms</div>
           <div id="platform-badges" class="badge-list"></div>
-          <div class="card-title" style="margin-top:4px;">MCP Server Endpoint</div>
-          <div class="badge-list">
-            <span class="badge on" id="mcp-url-badge">http://127.0.0.1:8787/mcp</span>
-            <span class="badge">stdio: python mcp_server.py</span>
-          </div>
         </div>
 
         <form id="project-form" class="card">
@@ -624,12 +643,54 @@
       projAutoStart: document.getElementById('proj-auto-start'),
       projContinue: document.getElementById('proj-continue'),
       projectToast: document.getElementById('project-toast'),
+      jumpMcpBtn: document.getElementById('jump-mcp-btn'),
+      mcpJsonBox: document.getElementById('mcp-json-box'),
+      mcpPromptBox: document.getElementById('mcp-prompt-box'),
+      mcpCopyToast: document.getElementById('mcp-copy-toast'),
+      copyMcpJsonBtn: document.getElementById('copy-mcp-json-btn'),
+      copyMcpHttpBtn: document.getElementById('copy-mcp-http-btn'),
+      copyAgyCmdBtn: document.getElementById('copy-agy-cmd-btn'),
+      copyPromptBtn: document.getElementById('copy-prompt-btn'),
     };
 
     let lastMsgCount = 0;
     let lastThumbSig = '';
     let lastDraftSig = '';
     let projectLoaded = false;
+    let latestMcp = null;
+
+    function switchTab(target) {
+      document.querySelectorAll('.tab-btn').forEach((b) => {
+        const active = b.dataset.tab === target;
+        b.classList.toggle('active', active);
+        b.setAttribute('aria-selected', String(active));
+      });
+      document.getElementById('view-chat').classList.toggle('active', target === 'chat');
+      document.getElementById('view-project').classList.toggle('active', target === 'project');
+    }
+
+    async function copyText(text, label) {
+      if (!text) return;
+      try {
+        await navigator.clipboard.writeText(text);
+      } catch {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+      }
+      els.mcpCopyToast.textContent = `Copied ${label}!`;
+      els.mcpCopyToast.className = 'toast';
+      setTimeout(() => {
+        if (els.mcpCopyToast.textContent === `Copied ${label}!`) {
+          els.mcpCopyToast.textContent = '';
+        }
+      }, 2500);
+    }
 
     // Tabs
     document.querySelectorAll('.tab-btn').forEach((btn) => {
@@ -786,9 +847,25 @@
         els.projContinue.checked = proj.continue_conversation !== false;
       }
 
+      if (state.mcp_connection) {
+        latestMcp = state.mcp_connection;
+        if (els.mcpJsonBox.value !== latestMcp.mcp_json) {
+          els.mcpJsonBox.value = latestMcp.mcp_json || '';
+        }
+        if (els.mcpPromptBox.value !== latestMcp.ai_setup_prompt) {
+          els.mcpPromptBox.value = latestMcp.ai_setup_prompt || '';
+        }
+      }
+
       renderMessages(state.messages || []);
       renderDraft(state.draft, state.platforms || []);
     }
+
+    els.jumpMcpBtn.addEventListener('click', () => switchTab('project'));
+    els.copyMcpJsonBtn.addEventListener('click', () => latestMcp && copyText(latestMcp.mcp_json, 'MCP JSON'));
+    els.copyMcpHttpBtn.addEventListener('click', () => latestMcp && copyText(latestMcp.http_url, 'HTTP URL'));
+    els.copyAgyCmdBtn.addEventListener('click', () => latestMcp && copyText(latestMcp.agy_add_cmd, 'agy cmd'));
+    els.copyPromptBtn.addEventListener('click', () => latestMcp && copyText(latestMcp.ai_setup_prompt, 'AI prompt'));
 
     async function refreshState() {
       try {

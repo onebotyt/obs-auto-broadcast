@@ -103,6 +103,9 @@ def save_broadcast_state(payload: dict[str, Any], state_file: Path | None = None
     return target
 
 
+STREAM_HISTORY_FILE = DEFAULT_STATE_DIR / "stream_history.json"
+
+
 def load_broadcast_state(state_file: Path | None = None) -> dict[str, Any] | None:
     """Read active/staged broadcast state file if present and valid."""
     target = state_file or ACTIVE_BROADCAST_FILE
@@ -112,3 +115,37 @@ def load_broadcast_state(state_file: Path | None = None) -> dict[str, Any] | Non
         return json.loads(target.read_text(encoding="utf-8"))
     except (json.JSONDecodeError, OSError):
         return None
+
+
+def load_stream_history(history_file: Path | None = None, limit: int = 10) -> list[dict[str, Any]]:
+    """Return most recent stream metadata entries (newest first)."""
+    target = history_file or STREAM_HISTORY_FILE
+    if not target.exists():
+        return []
+    try:
+        items = json.loads(target.read_text(encoding="utf-8")).get("streams", [])
+        return list(items)[:limit]
+    except (json.JSONDecodeError, OSError, AttributeError):
+        return []
+
+
+def record_stream_history(
+    title: str,
+    category: str = "",
+    tags: list[str] | None = None,
+    description: str = "",
+    history_file: Path | None = None,
+    max_items: int = 15,
+) -> None:
+    """Remember a recent stream so future dock chats need minimal input."""
+    target = history_file or STREAM_HISTORY_FILE
+    items = load_stream_history(target, limit=max_items)
+    entry = {
+        "ts": time.time(),
+        "title": title,
+        "category": category,
+        "tags": list(tags or []),
+        "description": description[:240],
+    }
+    items.insert(0, entry)
+    save_json_atomic(target, {"streams": items[:max_items]})

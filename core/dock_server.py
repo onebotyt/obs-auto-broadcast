@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import mimetypes
+import sys
 import threading
 import time
 import urllib.parse
@@ -28,11 +29,12 @@ from core.config import (
     DEFAULT_STATE_DIR,
     PROJECT_ROOT,
     load_config,
+    record_stream_history,
     save_broadcast_state,
     save_json_atomic,
 )
 from core.mcp_protocol import MCPHandler
-from core.obs_control import get_stream_status, save_scene_screenshot, start_stream, stop_stream
+from core.obs_control import get_stream_status, start_stream, stop_stream
 from core.orchestrator import create_and_update_broadcasts, get_enabled_platforms
 
 DOCK_HTML_PATH = PROJECT_ROOT / "dock_ui" / "index.html"
@@ -288,6 +290,7 @@ class DockServer:
             result["errors"]["obs"] = str(exc)
 
         self.store.set_last_result({"mode": "live", **result})
+        record_stream_history(title=title, category=category, tags=tags, description=description)
         links = [
             f"{p.upper()}: {info.get('url', '')}"
             for p, info in result.get("platforms", {}).items()
@@ -308,19 +311,10 @@ class DockServer:
             cfg = load_config(self.config_path)
             _, scene_name = self._obs_streaming_and_scene(cfg)
 
-            screenshot_path: Path | None = None
-            if cfg.get("manual_stream_fallback", {}).get("capture_obs_screenshot", True):
-                try:
-                    shot_out = PROJECT_ROOT / "output" / "thumbnails" / "_last_scene.jpg"
-                    screenshot_path = save_scene_screenshot(cfg.get("obs_websocket", {}), shot_out)
-                except Exception:
-                    screenshot_path = None
-
             res = ask_antigravity_for_stream(
                 cfg=cfg,
                 user_message=user_message,
                 scene_name=scene_name,
-                screenshot_path=screenshot_path,
             )
 
             if res.get("conversation_id"):
@@ -403,6 +397,34 @@ class DockServer:
                         "cli_command": ag.get("cli_command", ""),
                         "model": ag.get("model", ""),
                         "last_conversation_id": ag.get("last_conversation_id", ""),
+                    }
+                    mcp_script = str((PROJECT_ROOT / "mcp_server.py").resolve())
+                    python_exe = sys.executable
+                    mcp_json = json.dumps(
+                        {
+                            "mcpServers": {
+                                "obs-auto-broadcast": {
+                                    "command": python_exe,
+                                    "args": [mcp_script],
+                                }
+                            }
+                        },
+                        indent=2,
+                    )
+                    agy_add_cmd = f'agy mcp add obs-auto-broadcast "{python_exe}" "{mcp_script}"'
+                    ai_setup_prompt = (
+                        "This MCP server (obs-auto-broadcast) is for my live streams in OBS Studio. "
+                        "First call get_stream_project_context. Then create or link a project where you "
+                        "save my stream memory (games, language, tone, title style, description, tags) "
+                        "using set_stream_project_context so next time I start a stream from the OBS dock "
+                        "chat window I don't have to say much. Always keep my exact OBS default stream settings."
+                    )
+                    snap["mcp_connection"] = {
+                        "http_url": f"{dock.url}/mcp",
+                        "stdio_script": mcp_script,
+                        "mcp_json": mcp_json,
+                        "agy_add_cmd": agy_add_cmd,
+                        "ai_setup_prompt": ai_setup_prompt,
                     }
                     self._send_json(200, snap)
                     return
@@ -510,27 +532,18 @@ class DockServer:
                         "cli_command": str(body.get("cli_command") or "").strip(),
                         "model": str(body.get("model") or "").strip(),
                     }
+                    if not updates["project_path"]:
+                        updates["project_path"] = str((PROJECT_ROOT / "stream_project").resolve())
+                    p = Path(updates["project_path"]).expanduser()
+                    p.mkdir(parents=True, exist_ok=True)
+                    updates["project_path"] = str(p.resolve())
                     _persist_config_section(dock.config_path, "antigravity", updates)
-                    rule_path: str | None = None
-                    if updates["project_path"]:
-                        p = Path(updates["project_path"]).expanduser()
-                        if p.exists() and p.is_dir():
-                            rule_path = str(
-                                write_project_stream_rule(
-                                    p, updates["project_name"], updates["stream_memory"]
-                                )
-                            )
-                        else:
-                            self._send_json(
-                                200,
-                                {
-                                    "ok": True,
-                                    "warning": f"Settings saved, but folder does not exist yet: {p}",
-                                    "rule_path": None,
-                                },
-                            )
-                            return
-                    self._send_json(200, {"ok": True, "rule_path": rule_path})
+                    rule_path = str(
+                        write_project_stream_rule(
+                            p, updates["project_name"] or p.name, updates["stream_memory"]
+                        )
+                    )
+                    self._send_json(200, {"ok": True, "rule_path": rule_path, "project_path": updates["project_path"]})
                     return
 
                 if path == "/api/clear-chat":

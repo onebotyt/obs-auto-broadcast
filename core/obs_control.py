@@ -30,23 +30,6 @@ def get_stream_status(obs_cfg: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def save_scene_screenshot(obs_cfg: dict[str, Any], output_path: str | Path) -> Path:
-    """Capture the current OBS program scene as a 1280x720 JPEG."""
-    client = _connect(obs_cfg)
-    scene = client.get_current_program_scene().current_program_scene_name
-    out = Path(output_path).resolve()
-    out.parent.mkdir(parents=True, exist_ok=True)
-    client.save_source_screenshot(
-        name=scene,
-        img_format="jpg",
-        file_path=str(out),
-        width=1280,
-        height=720,
-        quality=88,
-    )
-    return out
-
-
 def start_stream(obs_cfg: dict[str, Any]) -> dict[str, Any]:
     """Trigger Start Streaming in OBS if not already streaming."""
     client = _connect(obs_cfg)

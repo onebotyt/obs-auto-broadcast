@@ -27,7 +27,7 @@ Craft engaging, platform-friendly metadata tailored to the user's topic:
 
 ## 3. Generate a 16:9 Thumbnail
 - Create a bold, high-contrast **16:9** thumbnail image (`1280x720`) matching the stream title and topic using your image generation tool (save it into `output/thumbnails/live_<timestamp>.png` or `.jpg`).
-- If image generation isn't available, omit `--thumbnail` and pass `--auto-metadata --capture-scene` so `go_live.py` renders a styled 1280x720 JPEG thumbnail from the active OBS scene screenshot automatically.
+- If image generation isn't available, omit `--thumbnail` and pass `--auto-metadata` so `go_live.py` renders a styled 1280x720 JPEG thumbnail automatically.
 
 ## 4. Create Broadcasts & Trigger OBS
 Run `go_live.py` from the `obs-auto-broadcast` project directory:

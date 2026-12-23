@@ -36,7 +36,6 @@ from core.obs_control import (
     get_stream_status,
     multi_rtmp_start_all,
     multi_rtmp_stop_all,
-    save_scene_screenshot,
     start_stream,
     stop_stream,
 )
@@ -101,7 +100,6 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--platforms", help="Override enabled platforms, e.g. youtube,twitch,kick")
     parser.add_argument("--topic", help="Topic hint when using --auto-metadata")
     parser.add_argument("--auto-metadata", action="store_true", help="Auto-generate missing title/description/thumbnail")
-    parser.add_argument("--capture-scene", action="store_true", help="Capture OBS scene screenshot for thumbnail backdrop")
     parser.add_argument("--start-obs", action="store_true", help="Start streaming in OBS after creating broadcasts")
     parser.add_argument("--stage-only", action="store_true", help="Save metadata so next manual OBS start publishes it")
     parser.add_argument("--dry-run", action="store_true", help="Simulate without calling APIs or starting OBS")
@@ -150,19 +148,10 @@ def main(argv: list[str] | None = None) -> int:
     thumbnail_path = args.thumbnail
 
     if args.auto_metadata or not title:
-        screenshot_path: Path | None = None
-        if args.capture_scene:
-            try:
-                shot = Path(cfg.get("defaults", {}).get("thumbnail_dir", "output/thumbnails")) / "_scene_capture.jpg"
-                screenshot_path = save_scene_screenshot(cfg.get("obs_websocket", {}), shot)
-            except Exception as exc:
-                if not args.json:
-                    print(f"Warning: could not capture OBS scene screenshot: {exc}", file=sys.stderr)
         generated = generate_fallback_metadata(
             cfg=cfg,
             scene_name=args.topic or "Live Stream",
             topic=args.topic or title,
-            screenshot_path=screenshot_path,
         )
         title = title or generated["title"]
         description = description or generated["description"]

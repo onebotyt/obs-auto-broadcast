@@ -57,8 +57,7 @@
     "use_gemini": false,
     "gemini_model": "gemini-2.5-flash",
     "title_template": "LIVE: {topic} ({date})",
-    "description_template": "Welcome to the live stream! Today: {topic}\n\nDate: {date}\nScene: {scene}\n\nDrop a comment and say hi!",
-    "capture_obs_screenshot": true
+    "description_template": "Welcome to the live stream! Today: {topic}\n\nDate: {date}\n\nDrop a comment and say hi!"
   },
   "youtube": {
     "enabled": false,

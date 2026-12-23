@@ -33,7 +33,6 @@ if str(SCRIPT_DIR) not in sys.path:
 from core.config import DEFAULT_CONFIG_PATH, PROJECT_ROOT, load_config
 from core.dock_server import DockServer
 from core.metadata_gen import generate_fallback_metadata
-from core.obs_control import save_scene_screenshot
 from core.obs_multistream import MultiStreamManager, get_enabled_targets
 from core.orchestrator import (
     check_recent_antigravity_broadcast,
@@ -184,23 +183,12 @@ def _run_broadcast_worker(scene_name: str, dry_run: bool = False) -> None:
             _queue_log("manual_stream_fallback.enabled is false in config.json; skipping.")
             return
 
-        # 3) Optional scene screenshot via obs-websocket (safe off main thread)
-        screenshot_path: Path | None = None
-        if cfg.get("manual_stream_fallback", {}).get("capture_obs_screenshot", True):
-            try:
-                shot_out = PROJECT_ROOT / "output" / "thumbnails" / "_last_scene.jpg"
-                screenshot_path = save_scene_screenshot(cfg.get("obs_websocket", {}), shot_out)
-                _queue_log(f"Captured scene screenshot: {screenshot_path.name}")
-            except Exception as exc:
-                _queue_log(f"Scene screenshot skipped (optional): {exc}")
-
-        # 4) Generate metadata + thumbnail
+        # 3) Generate metadata + thumbnail
         topic = (_settings_state.get("topic_override") or "").strip() or None
         meta = generate_fallback_metadata(
             cfg=cfg,
             scene_name=scene_name,
             topic=topic,
-            screenshot_path=screenshot_path,
         )
         _queue_log(f"Generated metadata -> Title: {meta['title']}")
         _queue_log(f"Generated thumbnail -> {meta['thumbnail_path']}")
